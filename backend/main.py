@@ -144,6 +144,37 @@ def base_ydl_opts() -> dict:
     return opts
 
 
+# YouTube often bot-blocks datacenter IPs (e.g. free cloud hosts) for the
+# default web client. Other player clients sometimes still work, so retry
+# with them before giving up.
+YOUTUBE_CLIENT_SETS = [None, ["android"], ["ios"], ["tv"], ["web_safari"], ["mweb"], ["android_vr"]]
+
+
+def is_youtube_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return "youtube" in host or host.endswith("youtu.be")
+
+
+def opts_with_client(opts: dict, clients) -> dict:
+    if not clients:
+        return opts
+    merged = dict(opts)
+    merged["extractor_args"] = {"youtube": {"player_client": clients}}
+    return merged
+
+
+def extract_info_with_fallback(url: str, opts: dict):
+    client_sets = YOUTUBE_CLIENT_SETS if is_youtube_url(url) else [None]
+    last_exc = None
+    for clients in client_sets:
+        try:
+            with yt_dlp.YoutubeDL(opts_with_client(opts, clients)) as ydl:
+                return ydl.extract_info(url, download=False)
+        except Exception as exc:  # noqa: BLE001 - try next client
+            last_exc = exc
+    raise last_exc
+
+
 def clean_error(exc: Exception) -> str:
     msg = re.sub(r"\x1b\[[0-9;]*m", "", str(exc)).strip()
     msg = re.sub(r"^ERROR:\s*", "", msg)
@@ -208,8 +239,7 @@ def info(req: InfoRequest) -> dict:
         "skip_download": True,
     }
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            data = ydl.extract_info(url, download=False)
+        data = extract_info_with_fallback(url, opts)
     except yt_dlp.utils.DownloadError as exc:
         raise HTTPException(status_code=400, detail=clean_error(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - return a clean client error
@@ -348,22 +378,39 @@ def download(
     }
     opts = {k: v for k, v in opts.items() if v is not None}
 
+    client_sets = YOUTUBE_CLIENT_SETS if is_youtube_url(url) else [None]
+    last_exc = None
+    downloaded = False
+    for clients in client_sets:
+        try:
+            with yt_dlp.YoutubeDL(opts_with_client(opts, clients)) as ydl:
+                # Check duration/type first so one request = one video.
+                meta = ydl.extract_info(url, download=False)
+                if meta and meta.get("_type") == "playlist":
+                    raise HTTPException(
+                        status_code=400,
+                        detail="This is a playlist. Download its items one by one.",
+                    )
+                duration = (meta or {}).get("duration")
+                if duration and duration > MAX_DURATION_SECONDS:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Video is longer than the {MAX_DURATION_SECONDS // 3600}h limit on this server.",
+                    )
+                ydl.download([url])
+            downloaded = True
+            break
+        except HTTPException:
+            cleanup()
+            raise
+        except Exception as exc:  # noqa: BLE001 - try next client
+            last_exc = exc
+            for leftover in workdir.iterdir():
+                if leftover.is_file():
+                    leftover.unlink(missing_ok=True)
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            # Check duration/type first so one request = one video.
-            meta = ydl.extract_info(url, download=False)
-            if meta and meta.get("_type") == "playlist":
-                raise HTTPException(
-                    status_code=400,
-                    detail="This is a playlist. Download its items one by one.",
-                )
-            duration = (meta or {}).get("duration")
-            if duration and duration > MAX_DURATION_SECONDS:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Video is longer than the {MAX_DURATION_SECONDS // 3600}h limit on this server.",
-                )
-            ydl.download([url])
+        if not downloaded:
+            raise last_exc
     except HTTPException:
         cleanup()
         raise
