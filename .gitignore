@@ -1,0 +1,21 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+.env*.local
+*.log
+.DS_Store
+
+# Backend
+backend/.venv/
+backend/venv/
+__pycache__/
+*.pyc
+backend/downloads/
+backend/tmp/
+*.part
+*.ytdl
+
+# Local test artifacts
+tmp-downloads/

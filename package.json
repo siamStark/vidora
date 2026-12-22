@@ -1,0 +1,1 @@
+{"dependencies":{"next":"16.5.3","react":"19.3.1","react-dom":"19.3.1"},"description":"Video downloader frontend (Next.js) + yt-dlp backend. Supports single videos and YouTube playlists up to 4K via the backend.","engines":{"node":">=18.18"},"name":"vidora","private":true,"scripts":{"build":"next build","dev":"next dev","lint":"next lint","start":"next start"},"version":"1.0.0"}

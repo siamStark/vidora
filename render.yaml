@@ -1,0 +1,19 @@
+# Render blueprint for the download backend only.
+# The Next.js frontend is deployed separately to Vercel.
+# Note: Render free web services sleep when idle and have limited
+# CPU/bandwidth/timeouts, so large 2K/4K downloads may be slow or fail.
+# A paid instance or a small VPS is recommended for public use.
+services:
+  - type: web
+    name: vidora-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: MAX_PLAYLIST_ITEMS
+        value: "200"
+      - key: MAX_DOWNLOAD_MB
+        value: "8192"
